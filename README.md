@@ -31,13 +31,13 @@ bumping the pin after reading the [CHANGELOG](CHANGELOG.md).
 
 ```bash
 # One-command installer (detects common MCP clients)
-npx -y -p @finchagentic/mcp@4.9.0 finch install
+npx -y -p @finchagentic/mcp@4.10.0 finch install
 ```
 
 ### Claude Code
 
 ```bash
-claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.9.0 finch-mcp
+claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.10.0 finch-mcp
 ```
 
 ### Cursor / Windsurf / Claude Desktop
@@ -47,7 +47,7 @@ claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.9.0 finch-mcp
   "mcpServers": {
     "finch": {
       "command": "npx",
-      "args": ["-y", "-p", "@finchagentic/mcp@4.9.0", "finch-mcp"]
+      "args": ["-y", "-p", "@finchagentic/mcp@4.10.0", "finch-mcp"]
     }
   }
 }
@@ -61,7 +61,7 @@ claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.9.0 finch-mcp
     "finch": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "-p", "@finchagentic/mcp@4.9.0", "finch-mcp"]
+      "args": ["-y", "-p", "@finchagentic/mcp@4.10.0", "finch-mcp"]
     }
   }
 }
@@ -81,7 +81,7 @@ claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.9.0 finch-mcp
 
 </details>
 
-No LLM API key is required to start — 128 of 133 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
+No LLM API key is required to start — 129 of 134 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
 
 ## Quick start
 
@@ -102,7 +102,7 @@ save this thesis to vault
 
 ## What you get
 
-**133 tools** across four pillars:
+**134 tools** across four pillars:
 
 | Pillar | What it does |
 |--------|----------------|
@@ -126,7 +126,7 @@ Default palette is `core` (lighter context). Full set:
 Finch is the runtime. **Your LLM is the brain. Your data stays yours.**
 
 ```bash
-npx -y -p @finchagentic/mcp@4.9.0 finch setup
+npx -y -p @finchagentic/mcp@4.10.0 finch setup
 # enable local vault (and optional local memory)
 ```
 
@@ -167,6 +167,7 @@ your machine and no tool returns it.
 | `launchpad_pairs` | What a token can be paired with on each chain, and the fee split |
 | `launchpad_launches` | Browse launches (`new`, `mcap`, `volume`, `gainers`, `holders`) |
 | `launchpad_token` | Price, market cap, volume, holders, and the AI founder (status, version, product URL) |
+| `token_risk_check` | Read-only risk report for any token on Solana, Robinhood Chain or Base: conservative 0-100 score plus pass/fail/unknown on-chain checks (authorities, ownership, mint/pause/blacklist functions, holder concentration, LP lock). Heuristic, not advice; needs `finch login` or an API key |
 | `launchpad_launch_token` | Launch a token. Preview unless `confirmed: true` |
 | `launchpad_buy` / `launchpad_sell` | Trade a launched token through Uniswap v4. Preview, then confirm with the returned `quoteId` |
 
@@ -228,7 +229,7 @@ Solana is not a copy of the EVM flow:
 Guided setup:
 
 ```bash
-npx -y -p @finchagentic/mcp@4.9.0 finch setup
+npx -y -p @finchagentic/mcp@4.10.0 finch setup
 ```
 
 ## Security
@@ -245,7 +246,7 @@ Defaults are deny-by-default. Everything below is enforced in code and covered b
 | 6 | Model can only tighten | `wallet_policy` can lower caps, narrow the allowlist and engage the kill-switch; it cannot raise, widen or release |
 | 7 | Unattended orders | `rh_dca_create`/`rh_bracket_create` need the same preview + `quoteId`; `rh_orders_tick` re-checks the kill-switch, enable flag and daily cap on every fill, uses integer wei accounting, and sanity-checks prices. A corrupt order book stops the tick rather than being overwritten |
 | 8 | Allowances | Exact-amount approvals only, spender/target allowlist, calldata validation and `eth_call` simulation before signing; `approvals_list` / `approvals_revoke` to audit and remove them |
-| 9 | Pinned install | Use an exact `@finchagentic/mcp@4.9.0` pin for anything with wallet access; `@latest` only for read-only trials |
+| 9 | Pinned install | Use an exact `@finchagentic/mcp@4.10.0` pin for anything with wallet access; `@latest` only for read-only trials |
 | 10 | Secrets | `vault_get_credential` is masked unless `reveal:true`, and is not marked auto-runnable. `~/.finch` is `0700`, files `0600`, writes are atomic; a corrupt config/index is backed up and never overwritten |
 | 11 | Wallet encryption | Set `FINCH_WALLET_PASSPHRASE` for a portable scrypt-derived key (existing keystores are migrated on first unlock). Without it the key derives from a random per-install secret + machine info |
 | 12 | Network egress | `web_scrape` refuses private/loopback/metadata addresses in any spelling (IPv4-mapped, NAT64, hex, decimal) and re-validates every redirect hop. BYOK provider keys are only sent to the official backend unless `FINCH_ALLOW_CUSTOM_BACKEND_BYOK=1` |

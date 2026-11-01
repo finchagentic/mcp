@@ -61,6 +61,7 @@ const READ_ONLY_OPEN = new Set<string>([
   "launchpad_pairs",
   "launchpad_launches",
   "launchpad_token",
+  "token_risk_check",
   "rh_mcp_status",
   "rh_mcp_list_stocks",
   "rh_mcp_balance",

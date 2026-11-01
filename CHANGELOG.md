@@ -16,6 +16,11 @@ All notable changes to **@finchagentic/mcp** are documented in this file.
 ### Notes
 - Historical entries below may still mention Finch package names for accuracy of past releases.
 
+## [4.10.0] — Token Radar risk check
+
+### Added
+- **`token_risk_check`** (chain `solana|robinhood|base`, address): read-only on-chain risk report. Scoring runs on the Finch backend (`GET /radar/check`, the same logic as the app's Token Radar page) and is deliberately conservative: a check that cannot be verified is reported as `unknown`, never as a pass, and lowers the confidence figure. Annotated read-only + open-world; output is fenced as untrusted because it contains token-provided names/symbols. Requires `finch login`, an API key or a wallet signature; rate limited server-side. Not financial advice.
+
 ## [4.9.0] — Launchpad tools + security hardening (unreleased)
 
 ### Security hardening (4.9.0)

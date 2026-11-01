@@ -11,7 +11,7 @@ export const UNTRUSTED_NOTE =
 export function isUntrustedSource(tool: string): boolean {
   return (
     tool === "web_scrape" || tool === "web_search" || tool === "deep_research" ||
-    tool === "memory_search" || tool.startsWith("github_")
+    tool === "memory_search" || tool === "token_risk_check" || tool.startsWith("github_")
   );
 }
 
