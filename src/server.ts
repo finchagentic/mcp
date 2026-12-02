@@ -58,6 +58,8 @@ import { SOLANA_TOOLS, handleSolanaTool } from "./tools/solana.js";
 import { LAUNCHPAD_TOOLS, handleLaunchpadTool } from "./tools/launchpad.js";
 import { TOKEN_RISK_TOOLS, handleTokenRiskTool } from "./tools/token-risk.js";
 import { ELYSIUM_TOOLS, handleElysiumTool } from "./tools/elysium.js";
+import { ELYSIUM_SPEND_TOOLS, handleElysiumSpendTool } from "./tools/elysium-spend.js";
+import { ELYSIUM_RISK_TOOLS, handleElysiumRiskTool } from "./tools/elysium-risk.js";
 import { LAUNCHPAD_SWAP_TOOLS, handleLaunchpadSwapTool } from "./tools/launchpad-swap.js";
 import { RH_ORDER_TOOLS, handleRhOrderTool } from "./tools/rh-orders.js";
 import { BRIDGE_TOOLS, handleBridgeTool } from "./tools/rh-bridge.js";
@@ -115,6 +117,8 @@ export const ALL_TOOLS = [
   ...LAUNCHPAD_TOOLS,    // 5 - launchpad_{wallet,pairs,launches,token,launch_token} (Finch launchpad on Base + Robinhood Chain; local wallet, default-deny spend)
   ...TOKEN_RISK_TOOLS,   // 1 - token_risk_check (read-only on-chain risk score via the Finch backend /radar/check; output fenced as untrusted)
   ...ELYSIUM_TOOLS,     // 4 - elysium_{status,tokens,token,wallet} (Elysium L2, chain 99901: read-only via the public RPC + Montra indexer API; output fenced as untrusted)
+  ...ELYSIUM_SPEND_TOOLS, // 4 - elysium_{buy,sell,launch_token,bridge_deposit} (local wallet; default-deny: FINCH_ELYSIUM_ALLOW_SPEND + the global spend gate; preview/quoteId; simulated before sending)
+  ...ELYSIUM_RISK_TOOLS, // 1 - elysium_token_risk (read-only bytecode/state heuristics for any Elysium token; output fenced as untrusted)
   ...LAUNCHPAD_SWAP_TOOLS, // 2 - launchpad_{buy,sell} (Uniswap v4 via the Universal Router; slippage-bound, simulated before sending)
   ...RH_MCP_TOOLS,       // 8 - rh_mcp_{status,list_stocks,balance,estimate,swap} + rh_token_resolve, rh_analyze, rh_safety_check (RH Chain 4663 Uni V4: stocks + arbitrary crypto via DexScreener/Blockscout)
   ...RH_ORDER_TOOLS,     // 5 - rh_dca_create, rh_bracket_create, rh_orders_list, rh_order_cancel, rh_orders_tick (RH automated DCA/TP/SL)
@@ -159,6 +163,8 @@ export const HANDLER_MAP = new Map<string, Handler>([
   ...LAUNCHPAD_TOOLS.map(t   => [t.name, handleLaunchpadTool]   as [string, Handler]),
   ...TOKEN_RISK_TOOLS.map(t  => [t.name, handleTokenRiskTool]   as [string, Handler]),
   ...ELYSIUM_TOOLS.map(t     => [t.name, handleElysiumTool]    as [string, Handler]),
+  ...ELYSIUM_SPEND_TOOLS.map(t => [t.name, handleElysiumSpendTool] as [string, Handler]),
+  ...ELYSIUM_RISK_TOOLS.map(t => [t.name, handleElysiumRiskTool] as [string, Handler]),
   ...LAUNCHPAD_SWAP_TOOLS.map(t => [t.name, handleLaunchpadSwapTool] as [string, Handler]),
   ...RH_MCP_TOOLS.map(t      => [t.name, handleRhMcpTool]       as [string, Handler]),
   ...RH_ORDER_TOOLS.map(t    => [t.name, handleRhOrderTool]     as [string, Handler]),

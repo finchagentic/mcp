@@ -81,7 +81,7 @@ claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.10.0 finch-mcp
 
 </details>
 
-No LLM API key is required to start — 133 of 138 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
+No LLM API key is required to start — 138 of 143 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
 
 ## Quick start
 
@@ -102,14 +102,14 @@ save this thesis to vault
 
 ## What you get
 
-**138 tools** across four pillars:
+**143 tools** across four pillars:
 
 | Pillar | What it does |
 |--------|----------------|
 | **Memory** | Full-text searchable memory + versioned vault + chronicle |
 | **Agents** | Spawn, recall, update named agents — `agent_recall` also pulls related memory/vault context matching the agent's goal, not just its own logged updates |
 | **Workflows** | Automations, monitors, packets, deep research (auto-saves reports + auto-links related past research) |
-| **Execution** | Base DeFi, Robinhood Chain, Solana (Jupiter swaps, SPL sends, pump.fun launches), Elysium (read-only), market data, web, GitHub |
+| **Execution** | Base DeFi, Robinhood Chain, Solana (Jupiter swaps, SPL sends, pump.fun launches), Elysium (buy/sell/launch/bridge, default-deny), market data, web, GitHub |
 
 Coding and research sessions persist the same way: `deep_research` auto-saves its report to vault and links it to related past reports; `code_session_save` does the same for coding/debugging sessions (`vault_save type=code`, versioned per project, auto-linked). Both exist so the next session — yours or another agent's — starts with real context instead of cold.
 
@@ -165,8 +165,16 @@ Read-only access to [Elysium](https://elysium.kinetiq.xyz/docs/what-is-elysium),
 | `elysium_tokens` | Montra launchpad tokens by `sort` (`trending`, `new`, `mcap`, `volume`, `holders`, …) and `stage`, or search every Elysium token by name, symbol or address |
 | `elysium_token` | One token: price, market cap, volume, holders; for Montra launches also pool fee, creator-fee recipient, sealed liquidity, graduation and holder concentration |
 | `elysium_wallet` | A wallet's HYPE balance and the Montra-indexed tokens it holds, with USD value |
+| `elysium_token_risk` | Heuristic risk report for any Elysium token from its own bytecode and state: proxy shape, `owner()`, mint/pause/blacklist selectors (a clone's implementation is scanned, not the clone), Montra-launch status, HYPE liquidity depth, holder concentration. `unknown` is never a pass; not an audit |
+| `elysium_buy` / `elysium_sell` | Trade a **Montra launch** against native HYPE from the local wallet via Montra's LaunchRouter (addresses read from Montra's registry, the pool's hook checked against it). Preview, then confirm with the returned `quoteId`; sells first send an exact-amount approval to the router |
+| `elysium_launch_token` | Launch a token through the Montra factory (name, symbol, description, https links, fee tier 1/2/3/5/10%, optional first buy). **Irreversible**; no image is uploaded |
+| `elysium_bridge_deposit` | Bridge native HYPE HyperEVM → Elysium (`Inbox.depositEth`), landing at the same address. Withdrawals back take about a day and are not covered |
 
-Token names and symbols are chosen by whoever launched the token (many tokens share a symbol), so output is fenced as untrusted and `elysium_tokens` warns on duplicate symbols: only the address identifies a token. Tokens that are not Montra launches are reported without Montra's no-owner/no-mint claims. Set `FINCH_ELYSIUM_RPC_URL` (for example an Alchemy endpoint) to replace the shared public RPC; `elysium_status` warns if it is not on chain 99901. Not financial advice.
+**Spending is default-deny, twice.** `elysium_buy`/`sell`/`launch_token`/`bridge_deposit` only run when the operator sets **both** `FINCH_ELYSIUM_ALLOW_SPEND=1` and the global `FINCH_ALLOW_SPEND=1`, then go through the shared spend gate: kill-switch, per-call and rolling-24h USD caps (`FINCH_MAX_SPEND_USD_PER_CALL` / `_PER_DAY`), a single-use `quoteId` bound to the exact parameters, and a HYPE/USD price cross-checked between Hyperliquid and Montra (unpriceable or disagreeing sources refuse). Trades additionally refuse price impact above 5%, quote drift above 0.5% between preview and confirm, buy fees above 10% (anti-snipe windows), non-HYPE-quoted pools and any token the Montra lens does not know. Every transaction is simulated with `eth_call` first. **Not yet proven with real funds**: simulation against live contracts only.
+
+Prompts: `elysium-watch` (spawns a persistent read-only watcher agent) and `elysium-token-check <address>`.
+
+Token names and symbols are chosen by whoever launched the token (many tokens share a symbol), so output is fenced as untrusted and `elysium_tokens` warns on duplicate symbols: only the address identifies a token. Tokens that are not Montra launches are reported without Montra's no-owner/no-mint claims. Set `FINCH_ELYSIUM_RPC_URL` (for example an Alchemy endpoint) to replace the shared public RPC; `elysium_status` warns if it is not on chain 99901 and the spend tools refuse. Not financial advice.
 
 ## Launchpad tools (`launchpad_*`, in the `defi` palette)
 
@@ -237,8 +245,10 @@ Solana is not a copy of the EVM flow:
 | `FINCH_SOL_ALLOW_SPEND` | Set to `1` to let `sol_swap`/`sol_send`/`sol_launch_token` execute (default: disabled). Caps: `FINCH_SOL_MAX_SEND_SOL` (1), `FINCH_SOL_MAX_SWAP_SOL` (5) |
 | `FINCH_SOLANA_RPC_URL` | Solana RPC for `sol_*` tools (default `https://api.mainnet-beta.solana.com`) |
 | `FINCH_ELYSIUM_RPC_URL` | Elysium RPC for `elysium_*` tools (default `https://rpc.elysium.kinetiq.xyz`, shared and rate limited) |
+| `FINCH_ELYSIUM_ALLOW_SPEND` | Set to `1` (together with `FINCH_ALLOW_SPEND=1`) to let `elysium_buy`/`sell`/`launch_token`/`bridge_deposit` execute (default: disabled) |
+| `FINCH_HYPEREVM_RPC_URL` | HyperEVM RPC for `elysium_bridge_deposit` (default `https://rpc.hyperliquid.xyz/evm`) |
 
-**Cost model:** almost everything is free to run — the other 131 tools are plain API/RPC calls, and your MCP client's own model (Claude, GPT, whatever's driving the chat) does all the tool-selection reasoning at no cost to Finch. The 5 exceptions above need their own key because their reasoning happens *inside* the tool call, invisible to your client, and can't be delegated to it. Set exactly one of the four env vars and every tool that needs it will use it automatically.
+**Cost model:** almost everything is free to run — the other 136 tools are plain API/RPC calls, and your MCP client's own model (Claude, GPT, whatever's driving the chat) does all the tool-selection reasoning at no cost to Finch. The 5 exceptions above need their own key because their reasoning happens *inside* the tool call, invisible to your client, and can't be delegated to it. Set exactly one of the four env vars and every tool that needs it will use it automatically.
 
 Guided setup:
 
@@ -253,7 +263,7 @@ Defaults are deny-by-default. Everything below is enforced in code and covered b
 | # | Boundary | Rule |
 |:-:|----------|------|
 | 1 | Prompt injection | Output of `web_scrape`, `web_search`, `deep_research`, `github_*` and `memory_search` is wrapped in `<untrusted_content source="…">` with a standing "data, not instructions" note; the fence cannot be closed from inside |
-| 2 | EVM spend is default-deny | Nothing leaves the local wallet unless the operator sets `FINCH_ALLOW_SPEND=1` in the MCP server env (Solana: `FINCH_SOL_ALLOW_SPEND=1`, launchpad: `FINCH_LAUNCHPAD_ALLOW_SPEND=1`) |
+| 2 | EVM spend is default-deny | Nothing leaves the local wallet unless the operator sets `FINCH_ALLOW_SPEND=1` in the MCP server env (Solana: `FINCH_SOL_ALLOW_SPEND=1`, launchpad: `FINCH_LAUNCHPAD_ALLOW_SPEND=1`, Elysium: both `FINCH_ELYSIUM_ALLOW_SPEND=1` and `FINCH_ALLOW_SPEND=1`) |
 | 3 | Preview-bound confirmation | `confirm:true` alone never spends. A preview call mints a single-use `quoteId` bound to the exact parameters; the executing call must repeat the same params with `confirm:true` + that `quoteId` |
 | 4 | Caps and allowlist | `FINCH_MAX_SPEND_USD_PER_CALL` (default $100), `FINCH_MAX_SPEND_USD_PER_DAY` (default $500, rolling 24h, bigint ledger in `~/.finch/spend-ledger.json`), optional `FINCH_SPEND_ALLOWLIST=0x…`. Unpriceable spends are refused (fail closed); ETH/USD is sanity-bounded |
 | 5 | Kill-switch | `FINCH_SPEND_DISABLED=1` or the file `~/.finch/spend.OFF` stops every spend immediately. Only the operator can release it |

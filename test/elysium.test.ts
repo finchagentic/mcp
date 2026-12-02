@@ -5,6 +5,9 @@ import { annotationsFor } from "../src/annotations.js";
 import { fenceResult, isUntrustedSource } from "../src/untrusted.js";
 import { filterTools } from "../src/tool-filter.js";
 import { clearHttpCache } from "../src/_http-cache.js";
+import { ELYSIUM_RISK_TOOLS } from "../src/tools/elysium-risk.js";
+import { ELYSIUM_SPEND_TOOLS } from "../src/tools/elysium-spend.js";
+import { listPrompts, getPrompt } from "../src/prompts.js";
 import { z } from "zod";
 
 const ADDR = "0x" + "ab".repeat(20);
@@ -41,14 +44,19 @@ beforeEach(() => { clearHttpCache(); delete process.env.FINCH_ELYSIUM_RPC_URL; }
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("elysium registration", () => {
-  it("registers four read-only tools, fenced as untrusted, in the elysium and defi presets", () => {
+  it("registers the read-only tools, fences token-text tools as untrusted, and exposes all nine tools in the elysium and defi presets", () => {
     const names = ELYSIUM_TOOLS.map((t) => t.name);
     expect(names).toEqual(["elysium_status", "elysium_tokens", "elysium_token", "elysium_wallet"]);
-    for (const n of names) {
+    const reads = [...names, ...ELYSIUM_RISK_TOOLS.map((t) => t.name)];
+    const spends = ELYSIUM_SPEND_TOOLS.map((t) => t.name);
+    for (const n of reads) {
       expect(ALL_TOOLS.map((t) => t.name)).toContain(n);
       expect(annotationsFor(n)).toMatchObject({ readOnlyHint: true, openWorldHint: true });
-      expect(isUntrustedSource(n)).toBe(true);
+      // everything that prints creator-chosen text is fenced; the status line prints none
+      expect(isUntrustedSource(n)).toBe(n !== "elysium_status");
     }
+    for (const n of spends) expect(isUntrustedSource(n)).toBe(false); // previews must stay actionable for the user
+    names.push(...reads.slice(4), ...spends);
     const saved = process.env.FINCH_TOOLS;
     try {
       for (const preset of ["elysium", "defi"]) {
@@ -248,5 +256,24 @@ describe("elysium_wallet", () => {
     vi.useRealTimers();
     expect(r.isError).toBeUndefined();
     expect(text(r)).toContain("HYPE (native gas): 1");
+  });
+});
+
+describe("elysium prompts", () => {
+  const toolNames = ALL_TOOLS.map((t) => t.name);
+  it("only reference tools that exist, and the watcher never tells the model to spend", () => {
+    for (const name of ["elysium-watch", "elysium-token-check"]) {
+      expect(listPrompts().map((p) => p.name)).toContain(name);
+      const msg = getPrompt(name, { address: ADDR }).messages[0].content.text;
+      for (const used of msg.match(/\b(?:elysium|agent|vault|memory)_[a-z_]+/g) ?? []) expect(toolNames).toContain(used);
+    }
+    const watch = getPrompt("elysium-watch", {}).messages[0].content.text;
+    expect(watch).toContain("READ-ONLY: never call elysium_buy, elysium_sell, elysium_launch_token or elysium_bridge_deposit");
+    expect(watch).not.toMatch(/call `elysium_(buy|sell|launch_token|bridge_deposit)`/);
+  });
+  it("maps focus to the Montra query and defaults to graduating", () => {
+    expect(getPrompt("elysium-watch", {}).messages[0].content.text).toContain("stage=graduating, sort=progress");
+    expect(getPrompt("elysium-watch", { focus: "new" }).messages[0].content.text).toContain("sort=new");
+    expect(getPrompt("elysium-watch", { name: "my-watch" }).messages[0].content.text).toContain('name="my-watch"');
   });
 });

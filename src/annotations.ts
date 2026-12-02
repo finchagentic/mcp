@@ -66,6 +66,7 @@ const READ_ONLY_OPEN = new Set<string>([
   "elysium_tokens",
   "elysium_token",
   "elysium_wallet",
+  "elysium_token_risk",
   "rh_mcp_status",
   "rh_mcp_list_stocks",
   "rh_mcp_balance",
@@ -183,6 +184,11 @@ const DESTRUCTIVE = new Set<string>([
   "launchpad_launch_token",
   "launchpad_buy",
   "launchpad_sell",
+  // money movement (Elysium, local EVM wallet). A launch is irreversible; a bridge deposit signs on HyperEVM.
+  "elysium_buy",
+  "elysium_sell",
+  "elysium_launch_token",
+  "elysium_bridge_deposit",
   "approvals_revoke", // on-chain tx (gas); removes an allowance
   "rh_dca_create", // arms recurring real buys
   "rh_bracket_create", // arms real TP/SL sells

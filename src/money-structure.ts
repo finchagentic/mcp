@@ -17,6 +17,7 @@ export const MONEY_TOOLS: Readonly<Record<string, number | string | null>> = {
   rh_mcp_swap: 4663, rh_stock_bridge: 4663,
   sol_swap: SOLANA_CHAIN_ID, sol_send: SOLANA_CHAIN_ID, sol_launch_token: SOLANA_CHAIN_ID,
   launchpad_launch_token: null, launchpad_buy: null, launchpad_sell: null, // chain comes from the result
+  elysium_buy: 99901, elysium_sell: 99901, elysium_launch_token: 99901, elysium_bridge_deposit: 999, // Elysium; bridge deposit signs on HyperEVM
   stake_finch: 4663, unstake_finch: 4663, claim_vested_rewards: 4663, stake_auto_restake: 4663,
   run_automation: 8453,
 };
