@@ -81,7 +81,7 @@ claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.10.0 finch-mcp
 
 </details>
 
-No LLM API key is required to start — 129 of 134 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
+No LLM API key is required to start — 133 of 138 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
 
 ## Quick start
 
@@ -102,14 +102,14 @@ save this thesis to vault
 
 ## What you get
 
-**134 tools** across four pillars:
+**138 tools** across four pillars:
 
 | Pillar | What it does |
 |--------|----------------|
 | **Memory** | Full-text searchable memory + versioned vault + chronicle |
 | **Agents** | Spawn, recall, update named agents — `agent_recall` also pulls related memory/vault context matching the agent's goal, not just its own logged updates |
 | **Workflows** | Automations, monitors, packets, deep research (auto-saves reports + auto-links related past research) |
-| **Execution** | Base DeFi, Robinhood Chain, Solana (Jupiter swaps, SPL sends, pump.fun launches), market data, web, GitHub |
+| **Execution** | Base DeFi, Robinhood Chain, Solana (Jupiter swaps, SPL sends, pump.fun launches), Elysium (read-only), market data, web, GitHub |
 
 Coding and research sessions persist the same way: `deep_research` auto-saves its report to vault and links it to related past reports; `code_session_save` does the same for coding/debugging sessions (`vault_save type=code`, versioned per project, auto-linked). Both exist so the next session — yours or another agent's — starts with real context instead of cold.
 
@@ -154,6 +154,19 @@ Scheduled/cloud features still need an account. Core memory, vault, and public-d
 **Spending is default-deny:** `sol_swap`/`sol_send`/`sol_launch_token` only execute when the operator sets `FINCH_SOL_ALLOW_SPEND=1` (per-call caps: `FINCH_SOL_MAX_SEND_SOL` default 1, `FINCH_SOL_MAX_SWAP_SOL` default 5). Swap/launch transactions are verified (program allowlist, lookup tables, simulation) before signing.
 
 Set `FINCH_SOLANA_RPC_URL` for a private RPC (the URL/key is never echoed in tool output). `$FINCH` on Solana: `4LKS9yUYaBEZyzsaExmFXcWbG9pDBX7AWhseigVYpump`. See [docs/solana.md](docs/solana.md).
+
+## Elysium tools (`elysium_*`, in the `elysium` and `defi` palettes)
+
+Read-only access to [Elysium](https://elysium.kinetiq.xyz/docs/what-is-elysium), Kinetiq's Hyperliquid L2 (chain `99901`, HYPE gas). No wallet, key or account needed: chain data comes from the public Elysium RPC and token data from the [Montra](https://montramarkets.xyz/docs/api) public indexer API. Nothing here signs or sends.
+
+| Tool | What it does |
+|---|---|
+| `elysium_status` | Latest block, gas price, indexer lag, platform totals (tokens launched, holders, swaps, volume, fees) |
+| `elysium_tokens` | Montra launchpad tokens by `sort` (`trending`, `new`, `mcap`, `volume`, `holders`, …) and `stage`, or search every Elysium token by name, symbol or address |
+| `elysium_token` | One token: price, market cap, volume, holders; for Montra launches also pool fee, creator-fee recipient, sealed liquidity, graduation and holder concentration |
+| `elysium_wallet` | A wallet's HYPE balance and the Montra-indexed tokens it holds, with USD value |
+
+Token names and symbols are chosen by whoever launched the token (many tokens share a symbol), so output is fenced as untrusted and `elysium_tokens` warns on duplicate symbols: only the address identifies a token. Tokens that are not Montra launches are reported without Montra's no-owner/no-mint claims. Set `FINCH_ELYSIUM_RPC_URL` (for example an Alchemy endpoint) to replace the shared public RPC; `elysium_status` warns if it is not on chain 99901. Not financial advice.
 
 ## Launchpad tools (`launchpad_*`, in the `defi` palette)
 
@@ -223,8 +236,9 @@ Solana is not a copy of the EVM flow:
 | `ALCHEMY_API_KEY` | Faster Base RPC (optional) |
 | `FINCH_SOL_ALLOW_SPEND` | Set to `1` to let `sol_swap`/`sol_send`/`sol_launch_token` execute (default: disabled). Caps: `FINCH_SOL_MAX_SEND_SOL` (1), `FINCH_SOL_MAX_SWAP_SOL` (5) |
 | `FINCH_SOLANA_RPC_URL` | Solana RPC for `sol_*` tools (default `https://api.mainnet-beta.solana.com`) |
+| `FINCH_ELYSIUM_RPC_URL` | Elysium RPC for `elysium_*` tools (default `https://rpc.elysium.kinetiq.xyz`, shared and rate limited) |
 
-**Cost model:** almost everything is free to run — the other 127 tools are plain API/RPC calls, and your MCP client's own model (Claude, GPT, whatever's driving the chat) does all the tool-selection reasoning at no cost to Finch. The 5 exceptions above need their own key because their reasoning happens *inside* the tool call, invisible to your client, and can't be delegated to it. Set exactly one of the four env vars and every tool that needs it will use it automatically.
+**Cost model:** almost everything is free to run — the other 131 tools are plain API/RPC calls, and your MCP client's own model (Claude, GPT, whatever's driving the chat) does all the tool-selection reasoning at no cost to Finch. The 5 exceptions above need their own key because their reasoning happens *inside* the tool call, invisible to your client, and can't be delegated to it. Set exactly one of the four env vars and every tool that needs it will use it automatically.
 
 Guided setup:
 
@@ -253,10 +267,10 @@ Defaults are deny-by-default. Everything below is enforced in code and covered b
 | 13 | Premium tier | An API key unlocks premium tools only if the backend accepts it; otherwise hold ≥1 FINCH on Robinhood Chain |
 | 14 | Tool annotations | Fail closed: any tool without an explicit classification is reported as destructive so clients confirm first |
 | 15 | Credential vault | Never paste secrets into prompts or third-party tools |
-| 16 | Data disclosure | Know what leaves the machine (LLM, Firecrawl, GitHub, chain RPCs) |
+| 16 | Data disclosure | Know what leaves the machine (LLM, Firecrawl, GitHub, chain RPCs; `elysium_*` sends the token/wallet addresses you query to the Montra indexer) |
 | 17 | Server monitors | Scheduled jobs need explicit confirmation |
 
-Presets for a smaller attack surface: `FINCH_TOOLS=solana-trader`, `launcher`, `research`, `defi`, `core`, `memory`, `coder` (comma-combinable).
+Presets for a smaller attack surface: `FINCH_TOOLS=solana-trader`, `launcher`, `elysium`, `research`, `defi`, `core`, `memory`, `coder` (comma-combinable).
 
 ## Troubleshooting
 

@@ -20,6 +20,7 @@ All notable changes to **@finchagentic/mcp** are documented in this file.
 
 ### Added
 - **`token_risk_check`** (chain `solana|robinhood|base`, address): read-only on-chain risk report. Scoring runs on the Finch backend (`GET /radar/check`, the same logic as the app's Token Radar page) and is deliberately conservative: a check that cannot be verified is reported as `unknown`, never as a pass, and lowers the confidence figure. Annotated read-only + open-world; output is fenced as untrusted because it contains token-provided names/symbols. Requires `finch login`, an API key or a wallet signature; rate limited server-side. Not financial advice.
+- **`elysium_status`, `elysium_tokens`, `elysium_token`, `elysium_wallet`**: read-only tools for Elysium (Kinetiq's Hyperliquid L2, chain 99901). Data comes from the public Elysium RPC (override: `FINCH_ELYSIUM_RPC_URL`) and the Montra public indexer API; no key, wallet or account needed and nothing is signed or sent. Annotated read-only + open-world; output is fenced as untrusted because token names, symbols and descriptions are chosen by their creators. `elysium_tokens` warns when several tokens share a symbol; `elysium_token` says explicitly when a token is not a Montra launch and Montra's no-owner/no-mint claims do not apply; `elysium_status` warns when a custom RPC is not on chain 99901. New `elysium` preset (`FINCH_TOOLS=elysium`); also included in `defi`.
 
 ## [4.9.0] — Launchpad tools + security hardening (unreleased)
 
