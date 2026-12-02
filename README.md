@@ -153,7 +153,7 @@ Scheduled/cloud features still need an account. Core memory, vault, and public-d
 
 **Spending is default-deny:** `sol_swap`/`sol_send`/`sol_launch_token` only execute when the operator sets `FINCH_SOL_ALLOW_SPEND=1` (per-call caps: `FINCH_SOL_MAX_SEND_SOL` default 1, `FINCH_SOL_MAX_SWAP_SOL` default 5). Swap/launch transactions are verified (program allowlist, lookup tables, simulation) before signing.
 
-Set `FINCH_SOLANA_RPC_URL` for a private RPC (the URL/key is never echoed in tool output). `$FINCH` on Solana: `4LKS9yUYaBEZyzsaExmFXcWbG9pDBX7AWhseigVYpump`. See [docs/solana.md](docs/solana.md).
+Set `FINCH_SOLANA_RPC_URL` for a private RPC (the URL/key is never echoed in tool output). Official `$FINCH` CA (Elysium): `0xb7d1ac22951f4c1c1ed8f5af8cee9f6faed1b6e3`; in `sol_*` tools the symbol `FINCH` still resolves to the earlier Solana pump.fun mint (see [docs/solana.md](docs/solana.md)).
 
 ## Elysium tools (`elysium_*`, in the `elysium` and `defi` palettes)
 
@@ -286,7 +286,7 @@ Presets for a smaller attack surface: `FINCH_TOOLS=solana-trader`, `launcher`, `
 
 | | |
 |--|--|
-| **Docs** | [docs.finch.com](https://docs.finch.com) |
+| **Docs** | [docs.finchagentic.com](https://docs.finchagentic.com) |
 | **App** | [app.finchagentic.com](https://app.finchagentic.com) |
 | **npm** | [@finchagentic/mcp](https://www.npmjs.com/package/@finchagentic/mcp) |
 | **GitHub** | [github.com/finchagentic/mcp](https://github.com/finchagentic/mcp) |
