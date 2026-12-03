@@ -67,6 +67,8 @@ const READ_ONLY_OPEN = new Set<string>([
   "elysium_token",
   "elysium_wallet",
   "elysium_token_risk",
+  "elysium_hook_scan",
+  "scan_v4_hook",
   "rh_mcp_status",
   "rh_mcp_list_stocks",
   "rh_mcp_balance",

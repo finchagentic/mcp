@@ -276,4 +276,13 @@ describe("elysium prompts", () => {
     expect(getPrompt("elysium-watch", { focus: "new" }).messages[0].content.text).toContain("sort=new");
     expect(getPrompt("elysium-watch", { name: "my-watch" }).messages[0].content.text).toContain('name="my-watch"');
   });
+  it("the token check calls elysium_hook_scan and demands the hook facts verbatim; the watcher scans the top 3", () => {
+    const check = getPrompt("elysium-token-check", { address: ADDR }).messages[0].content.text;
+    expect(check).toContain(`\`elysium_hook_scan\` with token="${ADDR}"`);
+    for (const needle of ["permissions", "platform share", "early-buy limit", "owner and admin capabilities", "four round trips", "separately", "every warning and danger finding", "quotes are not guarantees", "transfer taxes are invisible"]) {
+      expect(check).toContain(needle);
+    }
+    const watch = getPrompt("elysium-watch", {}).messages[0].content.text;
+    expect(watch).toMatch(/top 3 by volume, call [^\n]*`elysium_hook_scan`/);
+  });
 });

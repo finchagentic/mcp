@@ -81,7 +81,7 @@ claude mcp add finch -s user -- npx -y -p @finchagentic/mcp@4.10.0 finch-mcp
 
 </details>
 
-No LLM API key is required to start — 138 of 143 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
+No LLM API key is required to start — 140 of 145 tools are plain reads/writes/on-chain calls that your MCP client's own model already drives; only 5 (`ask_finch`, `deep_research`, and scheduled agent learning) do their own multi-step reasoning server-side and need a key (see [Configuration](#configuration)). Tools load on first use.
 
 ## Quick start
 
@@ -102,7 +102,7 @@ save this thesis to vault
 
 ## What you get
 
-**143 tools** across four pillars:
+**145 tools** across four pillars:
 
 | Pillar | What it does |
 |--------|----------------|
@@ -165,16 +165,48 @@ Read-only access to [Elysium](https://elysium.kinetiq.xyz/docs/what-is-elysium),
 | `elysium_tokens` | Montra launchpad tokens by `sort` (`trending`, `new`, `mcap`, `volume`, `holders`, …) and `stage`, or search every Elysium token by name, symbol or address |
 | `elysium_token` | One token: price, market cap, volume, holders; for Montra launches also pool fee, creator-fee recipient, sealed liquidity, graduation and holder concentration |
 | `elysium_wallet` | A wallet's HYPE balance and the Montra-indexed tokens it holds, with USD value |
-| `elysium_token_risk` | Heuristic risk report for any Elysium token from its own bytecode and state: proxy shape, `owner()`, mint/pause/blacklist selectors (a clone's implementation is scanned, not the clone), Montra-launch status, HYPE liquidity depth, holder concentration. `unknown` is never a pass; not an audit |
-| `elysium_buy` / `elysium_sell` | Trade a **Montra launch** against native HYPE from the local wallet via Montra's LaunchRouter (addresses read from Montra's registry, the pool's hook checked against it). Preview, then confirm with the returned `quoteId`; sells first send an exact-amount approval to the router |
+| `elysium_token_risk` | Heuristic risk report for any Elysium token from its own bytecode and state: proxy shape, `owner()`, mint/pause/blacklist selectors (a clone's implementation is scanned, not the clone), Montra-launch status, HYPE liquidity depth, holder concentration, and a quick Uniswap v4 hook check (`buy X% / sell Y%` when the hook takes a swap cut). `unknown` is never a pass; not an audit |
+| `elysium_hook_scan` | Uniswap v4 hook scanner for a token, pool id or hook on Elysium: permissions, fees read from the hook, owner/admin functions and real quoted buy-then-sell round trips (see [below](#uniswap-v4-hook-scanner-elysium_hook_scan-scan_v4_hook)) |
+| `scan_v4_hook` | The same hook facts for a hook address on Elysium, HyperEVM, Ethereum, Base, Arbitrum, BNB Chain or Robinhood Chain (fee sizes are read on Elysium only) |
+| `elysium_buy` / `elysium_sell` | Trade a **Montra launch** against native HYPE from the local wallet via Montra's LaunchRouter (addresses read from Montra's registry, the pool's hook checked against it). Preview, then confirm with the returned `quoteId`; sells first send an exact-amount approval to the router. The preview also carries an informational `hook_scan` block (family, hook, buy/sell fee, owner kind, warning/danger codes) that never changes the quote, caps or gate |
 | `elysium_launch_token` | Launch a token through the Montra factory (name, symbol, description, https links, fee tier 1/2/3/5/10%, optional first buy). **Irreversible**; no image is uploaded |
 | `elysium_bridge_deposit` | Bridge native HYPE HyperEVM → Elysium (`Inbox.depositEth`), landing at the same address. Withdrawals back take about a day and are not covered |
 
 **Spending is default-deny, twice.** `elysium_buy`/`sell`/`launch_token`/`bridge_deposit` only run when the operator sets **both** `FINCH_ELYSIUM_ALLOW_SPEND=1` and the global `FINCH_ALLOW_SPEND=1`, then go through the shared spend gate: kill-switch, per-call and rolling-24h USD caps (`FINCH_MAX_SPEND_USD_PER_CALL` / `_PER_DAY`), a single-use `quoteId` bound to the exact parameters, and a HYPE/USD price cross-checked between Hyperliquid and Montra (unpriceable or disagreeing sources refuse). Trades additionally refuse price impact above 5%, quote drift above 0.5% between preview and confirm, buy fees above 10% (anti-snipe windows), non-HYPE-quoted pools and any token the Montra lens does not know. Every transaction is simulated with `eth_call` first. **Not yet proven with real funds**: simulation against live contracts only.
 
-Prompts: `elysium-watch` (spawns a persistent read-only watcher agent) and `elysium-token-check <address>`.
+Prompts: `elysium-watch` (spawns a persistent read-only watcher agent) and `elysium-token-check <address>` (market data, risk checks and the hook scan).
 
 Token names and symbols are chosen by whoever launched the token (many tokens share a symbol), so output is fenced as untrusted and `elysium_tokens` warns on duplicate symbols: only the address identifies a token. Tokens that are not Montra launches are reported without Montra's no-owner/no-mint claims. Set `FINCH_ELYSIUM_RPC_URL` (for example an Alchemy endpoint) to replace the shared public RPC; `elysium_status` warns if it is not on chain 99901 and the spend tools refuse. Not financial advice.
+
+## Uniswap v4 hook scanner (`elysium_hook_scan`, `scan_v4_hook`)
+
+Read-only, keyless (Elysium RPC, and the public Montra / DexScreener / signature-database endpoints for hints), in the `elysium` and `defi` palettes. Given a token, a v4 pool id or a hook address it reports what the hook can do and what trading through the pool really costs. **It is not a safety audit and not advice**; it reports what the contracts expose and what the pool's own quoter returns at one block.
+
+| Tool | Input |
+|---|---|
+| `elysium_hook_scan` | exactly one of `token` (address), `pool_id` (0x 32-byte) or `hook` (address); optional `sizes` (1-6 HYPE amounts between 0.001 and 1000, default `[0.01, 0.1, 1, 10]`) |
+| `scan_v4_hook` | `chain` (`elysium`, `hyperevm`, `ethereum`, `base`, `arbitrum`, `bnb`, `robinhood`) and `hook` (address) |
+
+**Method**
+
+- **Permissions** are decoded from the low 14 bits of the hook address (Uniswap v4 `Hooks.sol`), including whether the hook can take a swap cut (`beforeSwapReturnsDelta` / `afterSwapReturnsDelta`) or intercept swaps. The hook's runtime code is hashed and checked for `delegatecall`, `selfdestruct` and proxy slots.
+- **Pool key proof:** for a token or pool id the key is rebuilt from the `Initialize` event and accepted only if `keccak256(abi.encode(currency0, currency1, fee, tickSpacing, hooks))` equals the pool id. When a token has several pools, the deepest HYPE-quoted one is scanned and the others are listed.
+- **Fees** are read from the hook contract for the families Finch verified against pool quotes: Montra, Boxa (`boxa-uni`, `boxa-v4`, `boxa-pairs`), ElysPump and Kleos (`kleos-v4`, `kleos-v4b`). That gives the buy fee, sell fee, platform share and the early-buy limit. A hook outside this list gets the generic address-bit and bytecode facts only; fee-like zero-argument getters are shown raw, with no decoded buy/sell fee.
+- **Round trips:** each size is a buy quote of that many HYPE and then a sell quote of exactly the tokens received, both from the pool's own quoter (a V4Quoter bound to that family's PoolManager; Kleos is quoted through its router) at one pinned block. The cost is split into the **hook fee** (compounded over both legs) and the **price impact** (the remainder), shown separately. Where a family's router can be simulated, the same size is also run as a real back-to-back round trip in `eth_simulateV1` from a throwaway funded address.
+- **Owner and admin:** `owner()`, pending owner and proxy admin where present, and the function selectors found in the bytecode (names from a built-in table, then public signature databases verified by hashing). Capabilities are plain-words sentences derived only from the selectors found: they say what exists, not who may call it or whether it was used.
+- **Findings** have a level (`info`, `notice`, `warning`, `danger`) and a stable code; the structured result follows the schema `finch.v4hookscan/1` (published as the tools' `outputSchema`).
+
+**Limits (read these)**
+
+- Quotes are not guarantees. The pool's quoter cannot see a **transfer tax** built into the token itself, so a taxed token delivers less than any quote.
+- A hook can **change its fee over time** (dynamic fees, anti-snipe windows, owner-set fees): the fee can differ between the quote and your swap, and a scan is a snapshot of one block.
+- Upgradeable logic and proxies can change behaviour after the scan; **anti-snipe state changes** are only described, not simulated.
+- The sell leg is quoted from the same pre-trade state as the buy leg, so it does not see the price move the buy causes; the simulated round trip (when present) does.
+- Pools quoted in an asset other than HYPE (for example KNTQ pairs) are reported with their fee settings, but HYPE-denominated sizes are not quoted.
+- `scan_v4_hook` on HyperEVM, Ethereum, Base, Arbitrum, BNB Chain and Robinhood Chain reads permissions, code, owner and functions only; **fee sizes are read on Elysium only**. Unknown hooks get generic bits only.
+- Token names, symbols and signature names are third-party data: the server fences the text output as untrusted and the structured fields are sanitized strings.
+
+Nothing is signed and no wallet is used. All RPC reads go through a throttled client (the public Elysium RPC rate-limits above roughly 10 requests per second); on a transport failure of the primary Elysium RPC the scan retries on `https://rpc-live.boxa.club`. Override the RPC per chain with `FINCH_ELYSIUM_RPC_URL`, `FINCH_HYPEREVM_RPC_URL`, `FINCH_ETH_RPC_URL`, `FINCH_RPC_URL` (Base), `FINCH_ARBITRUM_RPC_URL`, `FINCH_BNB_RPC_URL`, `FINCH_RH_RPC_URL`.
 
 ## Launchpad tools (`launchpad_*`, in the `defi` palette)
 
@@ -248,7 +280,7 @@ Solana is not a copy of the EVM flow:
 | `FINCH_ELYSIUM_ALLOW_SPEND` | Set to `1` (together with `FINCH_ALLOW_SPEND=1`) to let `elysium_buy`/`sell`/`launch_token`/`bridge_deposit` execute (default: disabled) |
 | `FINCH_HYPEREVM_RPC_URL` | HyperEVM RPC for `elysium_bridge_deposit` (default `https://rpc.hyperliquid.xyz/evm`) |
 
-**Cost model:** almost everything is free to run — the other 136 tools are plain API/RPC calls, and your MCP client's own model (Claude, GPT, whatever's driving the chat) does all the tool-selection reasoning at no cost to Finch. The 5 exceptions above need their own key because their reasoning happens *inside* the tool call, invisible to your client, and can't be delegated to it. Set exactly one of the four env vars and every tool that needs it will use it automatically.
+**Cost model:** almost everything is free to run — the other 140 tools are plain API/RPC calls, and your MCP client's own model (Claude, GPT, whatever's driving the chat) does all the tool-selection reasoning at no cost to Finch. The 5 exceptions above need their own key because their reasoning happens *inside* the tool call, invisible to your client, and can't be delegated to it. Set exactly one of the four env vars and every tool that needs it will use it automatically.
 
 Guided setup:
 
@@ -277,7 +309,7 @@ Defaults are deny-by-default. Everything below is enforced in code and covered b
 | 13 | Premium tier | An API key unlocks premium tools only if the backend accepts it; otherwise hold ≥1 FINCH on Robinhood Chain |
 | 14 | Tool annotations | Fail closed: any tool without an explicit classification is reported as destructive so clients confirm first |
 | 15 | Credential vault | Never paste secrets into prompts or third-party tools |
-| 16 | Data disclosure | Know what leaves the machine (LLM, Firecrawl, GitHub, chain RPCs; `elysium_*` sends the token/wallet addresses you query to the Montra indexer) |
+| 16 | Data disclosure | Know what leaves the machine (LLM, Firecrawl, GitHub, chain RPCs; `elysium_*` sends the token/wallet addresses you query to the Montra indexer; `elysium_hook_scan` also queries DexScreener and, for unknown function selectors, the public signature databases openchain.xyz / 4byte.directory) |
 | 17 | Server monitors | Scheduled jobs need explicit confirmation |
 
 Presets for a smaller attack surface: `FINCH_TOOLS=solana-trader`, `launcher`, `elysium`, `research`, `defi`, `core`, `memory`, `coder` (comma-combinable).

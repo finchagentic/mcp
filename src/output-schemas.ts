@@ -3,12 +3,17 @@
 // withAnnotations() at tools/list time - only tools whose handler actually
 // emits matching structuredContent belong here.
 
+import { HOOK_SCAN_OUTPUT_JSON_SCHEMA } from "./v4-hook-schema.js";
+
 type JSONSchema = Record<string, unknown>;
 
 const number_null = { type: ["number", "null"] };
 const string_null = { type: ["string", "null"] };
 
 export const OUTPUT_SCHEMAS: Record<string, JSONSchema> = {
+  // ── Uniswap v4 hook scan (zod-derived, see v4-hook-schema.ts) ─────────────
+  elysium_hook_scan: HOOK_SCAN_OUTPUT_JSON_SCHEMA,
+  scan_v4_hook: HOOK_SCAN_OUTPUT_JSON_SCHEMA,
   // ── market ────────────────────────────────────────────────────────────────
   get_token_data: {
     type: "object",

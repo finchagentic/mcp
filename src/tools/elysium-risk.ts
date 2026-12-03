@@ -10,13 +10,14 @@ import type { ToolResult } from "../types.js";
 import { cachedFetch } from "../_http-cache.js";
 import { ELYSIUM_DISCLAIMER, MONTRA_API, parseAddress } from "./elysium.js";
 import { IFACES, elysiumCtx, ethCall, montraContracts, readContract, rpcCall } from "./elysium-chain.js";
+import { quickHookScan } from "./elysium-hook-scan.js";
 
 export const ELYSIUM_RISK_TOOLS: Tool[] = [
   {
     name: "elysium_token_risk",
     description:
       "Heuristic risk report for any token on Elysium (chain 99901), from its own bytecode and state: contract present, minimal-proxy/upgradeable proxy, owner(), mint/pause/blacklist functions in the bytecode, " +
-      "whether it is a Montra launch (factory-published, no owner/mint by design), HYPE liquidity depth and holder concentration. Each check is pass / warn / fail / unknown; unknown is never a pass. " +
+      "whether it is a Montra launch (factory-published, no owner/mint by design), HYPE liquidity depth, holder concentration and a quick Uniswap v4 hook check (buy/sell fee when the pool's hook takes a swap cut; elysium_hook_scan has the full scan). Each check is pass / warn / fail / unknown; unknown is never a pass. " +
       "Read-only, no key. Not an audit and not financial advice.",
     inputSchema: {
       type: "object",
@@ -48,6 +49,32 @@ const HoldersSchema = z.object({ top10Pct: Num, creatorPct: Num, count: Num });
 // eslint-disable-next-line no-control-regex
 const clean = (s: unknown, max = 160): string => String(s ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
 
+const HOOK_SCAN_TIMEOUT_MS = 12_000;
+
+/**
+ * One quick hook scan (1 HYPE round trip). Never rejects: a failed or timed-out scan is `unknown` with the reason.
+ * no hook -> pass; hook that can take a swap cut -> warn (buy/sell when read), fail when the core raises a danger-level BUY_FEE_HIGH / SELL_FEE_HIGH
+ * finding (leg fee >= 25%); swap callbacks without a cut -> warn; other hooks -> pass; no pool resolved -> unknown.
+ */
+async function hookCheck(addr: string): Promise<Check> {
+  const label = "Uniswap v4 hook";
+  try {
+    const r = await quickHookScan({ token: addr, sizes: [1], simulate: false }, HOOK_SCAN_TIMEOUT_MS);
+    if (!r.poolResolved || !r.pool) return { status: "unknown", label, detail: `No Uniswap v4 pool resolved for this token${r.poolUnresolvedReason ? `: ${clean(r.poolUnresolvedReason)}` : ""}. Hook fees could not be checked.` };
+    if (!r.hook.hasHook) return { status: "pass", label, detail: `The pool has no hook; it charges its own pool fee only${r.pool.feeIsDynamic ? " (dynamic)" : ` (${(r.pool.fee / 10_000).toFixed(2)}%)`}.` };
+    const family = r.hook.family ?? "unverified hook";
+    const fees = r.fees.read && r.fees.buyBps !== undefined && r.fees.sellBps !== undefined ? `buy ${(r.fees.buyBps / 100).toFixed(2)}% / sell ${(r.fees.sellBps / 100).toFixed(2)}%` : null;
+    if (r.hook.canTakeSwapCut) {
+      const danger = r.findings.some((f) => f.level === "danger" && (f.code === "BUY_FEE_HIGH" || f.code === "SELL_FEE_HIGH"));
+      return { status: danger ? "fail" : "warn", label, detail: `${family} hook ${r.hook.address} can take a cut of swaps: ${fees ?? "fee size could not be read"}. Run elysium_hook_scan for permissions, owner/admin functions and quoted round trips.` };
+    }
+    if (r.hook.canInterceptSwaps) return { status: "warn", label, detail: `${family} hook ${r.hook.address} has swap callbacks (can intercept swaps) but no swap-cut permission. Run elysium_hook_scan for details.` };
+    return { status: "pass", label, detail: `${family} hook ${r.hook.address} has no swap callbacks and cannot take a swap cut.` };
+  } catch (e) {
+    return { status: "unknown", label, detail: `Hook scan failed: ${clean(e instanceof Error ? e.message : e)}.` };
+  }
+}
+
 async function montraGet<S extends z.ZodType>(path: string, schema: S): Promise<z.infer<S> | null> {
   try {
     const r = await cachedFetch(`${MONTRA_API}${path}`, { headers: { accept: "application/json" } }, { ttlMs: 15_000 });
@@ -67,6 +94,7 @@ export async function runRisk(addr: string): Promise<Check[]> {
     return [{ status: "fail", label: "Contract code", detail: "No contract code at this address on Elysium: it is an EOA, undeployed, or on another chain." }];
   }
   checks.push({ status: "pass", label: "Contract code", detail: `${(code.length - 2) / 2} bytes of code.` });
+  const hookScan = hookCheck(addr);
 
   // Montra launch?
   let montraLaunch = false;
@@ -139,6 +167,8 @@ export async function runRisk(addr: string): Promise<Check[]> {
   } else {
     checks.push({ status: "unknown", label: "Holder concentration", detail: montraLaunch ? "Holder data unavailable right now." : "Only available for Montra launches." });
   }
+
+  checks.push(await hookScan);
   return checks;
 }
 

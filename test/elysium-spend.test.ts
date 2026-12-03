@@ -1,6 +1,6 @@
 // elysium_buy / sell / launch_token / bridge_deposit and elysium_token_risk against a mocked chain.
 // No network, no real wallet: the signer is a throwaway key that is never funded, and nothing is ever broadcast.
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -19,6 +19,11 @@ vi.mock("../src/wallet.js", async () => {
 
 import { ELYSIUM_SPEND_TOOLS, handleElysiumSpendTool, resetElysiumSpendState } from "../src/tools/elysium-spend.js";
 import { handleElysiumRiskTool } from "../src/tools/elysium-risk.js";
+import { setQuickScanForTests, type QuickScan } from "../src/tools/elysium-hook-scan.js";
+import { scanElysiumHook } from "../src/v4-hook-scan.js";
+import { clearSignatureCache } from "../src/v4-hook-inspect.js";
+import type { HookScanReport } from "../src/v4-hook-schema.js";
+import { loadFixture, replayDeps } from "./helpers/v4-hook-replay.js";
 import { DEFAULT_ELYSIUM_RPC, MONTRA_API } from "../src/tools/elysium.js";
 import { DEFAULT_HYPEREVM_RPC, ELYSIUM_INBOX, HYPERLIQUID_INFO, IFACES, MONTRA_REGISTRY, resetElysiumCaches } from "../src/tools/elysium-chain.js";
 import { resetQuotes } from "../src/spend-gate.js";
@@ -163,6 +168,7 @@ beforeEach(() => {
   for (const k of ["FINCH_ELYSIUM_ALLOW_SPEND", "FINCH_ALLOW_SPEND", "FINCH_SPEND_DISABLED", "FINCH_MAX_SPEND_USD_PER_CALL", "FINCH_MAX_SPEND_USD_PER_DAY", "FINCH_ELYSIUM_RPC_URL", "FINCH_HYPEREVM_RPC_URL"]) delete process.env[k];
   fs.rmSync(path.join(TMP_HOME, ".finch", "spend-ledger.json"), { force: true });
   resetQuotes(); resetElysiumCaches(); resetElysiumSpendState();
+  setQuickScanForTests(async () => { throw new Error("no network in tests"); }); // risk check / previews never reach the real RPC
   W = {
     chainId: 99901n, hyperChainId: 999n, hl: 66, montra: 66, balance: 10n * E18, tokenBalance: 1_000_000n * E18, allowance: 0n,
     // price: 2,000,000 tokens per HYPE. A 0.5 HYPE buy at spot is 1,000,000 tokens; 3% fee leaves 970,000. A 500,000 token sale is 0.25 HYPE at spot, 0.2425 after fee.
@@ -171,7 +177,7 @@ beforeEach(() => {
   };
   install();
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); setQuickScanForTests(null); });
 const enable = (): void => { process.env.FINCH_ELYSIUM_ALLOW_SPEND = "1"; process.env.FINCH_ALLOW_SPEND = "1"; };
 const buy = (extra: Record<string, unknown> = {}) => handleElysiumSpendTool("elysium_buy", { token: TOKEN, amount: "0.5", ...extra });
 async function buyConfirmed(extra: Record<string, unknown> = {}) {
@@ -493,5 +499,137 @@ describe("elysium_token_risk", () => {
     }));
     const r = await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN });
     expect(text(r)).toContain("[fail] Upgradeable proxy (EIP-1967)");
+  });
+});
+
+describe("Uniswap v4 hook scan in elysium_token_risk and the buy/sell previews (injected scan, no network)", () => {
+  const reports: Record<string, HookScanReport> = {};
+  beforeAll(async () => {
+    for (const name of ["elysium-montra-qlc", "elysium-plain-ubtc", "elysium-token-no-pool", "elysium-boxa-v4-boxa"]) {
+      clearSignatureCache();
+      const f = loadFixture(name);
+      reports[name] = await scanElysiumHook(replayDeps(f), { token: String(f.request.value) });
+    }
+  });
+  const seen: Array<{ req: Parameters<QuickScan>[0]; timeoutMs: number }> = [];
+  const inject = (r: HookScanReport | Error): void => {
+    seen.length = 0;
+    setQuickScanForTests(async (req, timeoutMs) => { seen.push({ req, timeoutMs }); if (r instanceof Error) throw r; return r; });
+  };
+  const hookCheck = (r: { structuredContent?: Record<string, unknown> }) => (sc(r).checks as Array<{ label: string; status: string; detail: string }>).find((c) => c.label === "Uniswap v4 hook");
+
+  describe("elysium_token_risk check", () => {
+    it("hook that takes a swap cut and fees were read -> warn with buy/sell, one quick scan of 1 HYPE with a 12 s timeout", async () => {
+      inject(reports["elysium-montra-qlc"]);
+      const r = await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN });
+      expect(hookCheck(r)).toMatchObject({ status: "warn" });
+      expect(hookCheck(r)?.detail).toContain("buy 1.00% / sell 1.00%");
+      expect(seen).toEqual([{ req: { token: TOKEN, sizes: [1], simulate: false }, timeoutMs: 12_000 }]);
+      expect(text(r)).toContain("[warn] Uniswap v4 hook");
+      expect((sc(r).checks as unknown[]).length).toBeGreaterThan(5); // the other checks still ran
+    });
+    it("leg fee >= 25% (core danger finding) -> fail", async () => {
+      const base = reports["elysium-montra-qlc"];
+      inject({ ...base, fees: { ...base.fees, buyBps: 3000 }, findings: [...base.findings, { level: "danger", code: "BUY_FEE_HIGH", text: "The buy fee is 30.00% per leg." }] });
+      const r = await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN });
+      expect(hookCheck(r)).toMatchObject({ status: "fail" });
+      expect(hookCheck(r)?.detail).toContain("buy 30.00% / sell 1.00%");
+    });
+    it("a high-but-not-dangerous fee (warning level) stays warn", async () => {
+      const base = reports["elysium-montra-qlc"];
+      inject({ ...base, findings: [...base.findings, { level: "warning", code: "SELL_FEE_HIGH", text: "The sell fee is 10.00% per leg." }] });
+      expect(hookCheck(await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN }))).toMatchObject({ status: "warn" });
+    });
+    it("fees not read -> warn without inventing numbers", async () => {
+      const base = reports["elysium-montra-qlc"];
+      inject({ ...base, fees: { read: false, source: "unavailable", raw: {} } });
+      const c = hookCheck(await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN }));
+      expect(c?.status).toBe("warn");
+      expect(c?.detail).toContain("fee size could not be read");
+    });
+    it("no hook -> pass (pool fee only)", async () => {
+      inject(reports["elysium-plain-ubtc"]);
+      const c = hookCheck(await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN }));
+      expect(c).toMatchObject({ status: "pass" });
+      expect(c?.detail).toContain("pool fee only");
+      expect(c?.detail).toContain("0.30%");
+    });
+    it("no pool resolved -> unknown with the reason", async () => {
+      inject(reports["elysium-token-no-pool"]);
+      const c = hookCheck(await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN }));
+      expect(c?.status).toBe("unknown");
+      expect(c?.detail).toContain("No Uniswap v4 pool resolved");
+    });
+    it("scan failure or timeout -> unknown with the reason, other checks unaffected", async () => {
+      inject(new Error("hook scan timed out after 12s"));
+      const r = await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN });
+      expect(hookCheck(r)).toMatchObject({ status: "unknown" });
+      expect(hookCheck(r)?.detail).toContain("timed out after 12s");
+      expect(r.isError).toBeUndefined();
+      expect((sc(r).checks as Array<{ label: string }>).map((c) => c.label)).toContain("Contract code");
+    });
+    it("no contract code returns early and does not scan", async () => {
+      inject(reports["elysium-montra-qlc"]);
+      W.code[TOKEN.toLowerCase()] = "0x";
+      await handleElysiumRiskTool("elysium_token_risk", { address: TOKEN });
+      expect(seen).toHaveLength(0);
+    });
+  });
+
+  describe("preview hook_scan block", () => {
+    it("buy preview carries hook_scan from a 0.5 HYPE scan; nothing is signed and the quoteId still confirms", async () => {
+      enable();
+      inject(reports["elysium-montra-qlc"]);
+      const p = await buy();
+      expect(sc(p)).toMatchObject({ executed: false, status: "preview", chainId: 99901 });
+      expect(sc(p).hook_scan).toEqual({
+        summary: expect.stringContaining("buy 1.00% / sell 1.00%"),
+        family: "montra", hook: "0x6b1216A40B65c83e9c9e18a562C446697B8cf8EC", buy_fee_pct: 1, sell_fee_pct: 1, owner_kind: "contract",
+        danger_or_warning_codes: ["ROUND_TRIP_DEGRADES_WITH_SIZE"],
+      });
+      expect(sc(p)).not.toHaveProperty("hook_scan_unavailable");
+      expect(text(p)).toContain("Hook scan: montra hook");
+      expect(text(p)).toContain("Expected out: 970000.0 tokens");
+      expect(seen).toEqual([{ req: { token: expect.any(String), sizes: [0.5], simulate: false }, timeoutMs: 10_000 }]);
+      expect(W.sent).toHaveLength(0);
+      const done = await buy({ confirm: true, quoteId: sc(p).quoteId });
+      expect(sc(done)).toMatchObject({ status: "confirmed", executed: true });
+      expect(seen).toHaveLength(1); // the execute path never scans
+    });
+    it("sell preview scans with the HYPE the sale returns", async () => {
+      enable();
+      inject(reports["elysium-boxa-v4-boxa"]);
+      const p = await handleElysiumSpendTool("elysium_sell", { token: TOKEN, percent: 50 });
+      expect(sc(p)).toMatchObject({ status: "preview" });
+      expect(sc(p).hook_scan).toMatchObject({ family: "boxa-v4", buy_fee_pct: 2, sell_fee_pct: 2, owner_kind: "none" });
+      expect(seen[0].req.sizes).toEqual([0.2425]);
+    });
+    it("failed scan: hook_scan omitted, hook_scan_unavailable noted, the preview is otherwise identical", async () => {
+      enable();
+      inject(new Error("hook scan timed out after 10s"));
+      const p = await buy();
+      expect(sc(p)).toMatchObject({ status: "preview", hook_scan_unavailable: expect.stringContaining("timed out after 10s") });
+      expect(sc(p)).not.toHaveProperty("hook_scan");
+      expect(String(sc(p).quoteId)).toMatch(/^q_/);
+      expect(text(p)).toContain("Hook scan unavailable");
+      expect(text(p)).toContain("Min received (slippage 1%): 960300.0 tokens");
+    });
+    it("refusals are not previews: no scan, no block (disabled gate, buy fee too high)", async () => {
+      inject(reports["elysium-montra-qlc"]);
+      const off = await buy();
+      expect(sc(off)).toMatchObject({ status: "refused" });
+      enable();
+      W.buyFee = 900_000;
+      const high = await buy();
+      expect(sc(high)).toMatchObject({ status: "refused", reason: "buy_fee_too_high" });
+      for (const r of [off, high]) { expect(sc(r)).not.toHaveProperty("hook_scan"); expect(sc(r)).not.toHaveProperty("hook_scan_unavailable"); }
+      expect(seen).toHaveLength(0);
+    });
+    it("a scan cannot change gate decisions: the kill-switch still wins", async () => {
+      enable(); process.env.FINCH_SPEND_DISABLED = "1";
+      inject(reports["elysium-montra-qlc"]);
+      expect(sc(await buy())).toMatchObject({ reason: "kill_switch" });
+      expect(seen).toHaveLength(0);
+    });
   });
 });

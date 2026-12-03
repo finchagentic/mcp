@@ -16,6 +16,7 @@ import { getOrCreateWallet } from "../wallet.js";
 import { gateSpend, moneyResult } from "../spend-gate.js";
 import { slippagePctToBps, minOutFromQuote, priceImpactBps, driftExceeded } from "../launchpad-v4.js";
 import { ELYSIUM_CHAIN_ID, MONTRA_API } from "./elysium.js";
+import { quickHookScan } from "./elysium-hook-scan.js";
 import {
   ELYSIUM_INBOX, HYPEREVM_CHAIN_ID, IFACES, MAX_BUY_FEE_PIPS, MAX_PRICE_IMPACT_BPS, MAX_QUOTE_DRIFT_BPS,
   elysiumCtx, hyperEvmCtx, ethCall, estimateGas, hypeUsdMicros, keyTuple, loadPool, montraContracts, parseUnitsStrict,
@@ -259,7 +260,12 @@ async function trade(side: "buy" | "sell", raw: unknown): Promise<ToolResult> {
     wei: side === "buy" ? amountIn : 0n,
     confirm: a.confirm, quoteId: a.quoteId, summary: detail,
   });
-  if (!g.ok) return g.result;
+  if (!g.ok) {
+    // Informational only: runs after the gate has decided, only on the preview, and changes nothing (quoteId, caps, refusals, simulation).
+    if (g.result.structuredContent?.status !== "preview") return g.result;
+    const hype = Number(fmt(side === "buy" ? amountIn : qt.amountOut));
+    return withHookScan(g.result, pool.token, hype >= 0.001 && hype <= 1000 ? hype : 1);
+  }
 
   let sending = false;
   try {
@@ -293,6 +299,37 @@ async function trade(side: "buy" | "sell", raw: unknown): Promise<ToolResult> {
     if (!sending) g.reservation?.release();
     throw e;
   }
+}
+
+const HOOK_SCAN_PREVIEW_TIMEOUT_MS = 10_000;
+
+/** Adds a `hook_scan` block (or a `hook_scan_unavailable` note) to a preview result. Never throws and never alters the existing fields. */
+async function withHookScan(preview: ToolResult, token: string, sizeHype: number): Promise<ToolResult> {
+  let block: Record<string, unknown>;
+  let line: string;
+  try {
+    const r = await quickHookScan({ token, sizes: [sizeHype], simulate: false }, HOOK_SCAN_PREVIEW_TIMEOUT_MS);
+    const codes = r.findings.filter((f) => f.level === "danger" || f.level === "warning").map((f) => f.code);
+    const buy = r.fees.read ? r.fees.buyBps : undefined;
+    const sell = r.fees.read ? r.fees.sellBps : undefined;
+    const summary = `${r.hook.hasHook ? `${r.hook.family ?? "unverified"} hook ${r.hook.address}` : "no hook"}; ` +
+      `${buy !== undefined && sell !== undefined ? `buy ${(buy / 100).toFixed(2)}% / sell ${(sell / 100).toFixed(2)}%` : "fees not read"}; owner ${r.admin.ownerKind}; ` +
+      `${codes.length ? `warning/danger: ${codes.join(", ")}` : "no warning/danger findings"}. Informational (elysium_hook_scan has the detail), not part of the quote.`;
+    block = {
+      hook_scan: {
+        summary, family: r.hook.family, hook: r.hook.address,
+        buy_fee_pct: buy === undefined ? null : buy / 100, sell_fee_pct: sell === undefined ? null : sell / 100,
+        owner_kind: r.admin.ownerKind, danger_or_warning_codes: codes,
+      },
+    };
+    line = `Hook scan: ${summary}`;
+  } catch (e) {
+    // eslint-disable-next-line no-control-regex
+    const why = (e instanceof Error ? e.message : String(e)).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 120);
+    block = { hook_scan_unavailable: `hook scan failed: ${why}` };
+    line = `Hook scan unavailable (${why}); this does not affect the quote.`;
+  }
+  return { ...preview, content: [...preview.content, { type: "text", text: line }], structuredContent: { ...preview.structuredContent, ...block } };
 }
 
 // ── elysium_launch_token ─────────────────────────────────────────────────────
